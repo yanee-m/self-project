@@ -1,16 +1,22 @@
 import { useEffect, useState } from 'react';
 import { MODES } from '../lib/areas';
+import { getItem, setItem } from '../lib/storage';
+
+const DEFAULT_LENGTHS = Object.fromEntries(Object.entries(MODES).map(([k, m]) => [k, m.minutes]));
 
 const ORIGINAL_TITLE = 'my focus dashboard';
 
 export function useFocusTimer(tasks, onSessionComplete) {
+  const [lengths, setLengths] = useState(() => ({ ...DEFAULT_LENGTHS, ...getItem('timerLengths', {}) }));
   const [mode, setMode] = useState('focus');
-  const [remaining, setRemaining] = useState(MODES.focus.minutes * 60);
+  const [remaining, setRemaining] = useState(() => lengths.focus * 60);
   const [running, setRunning] = useState(false);
   const [linkedTaskId, setLinkedTaskId] = useState('');
   const [, forceIdleTick] = useState(0);
 
-  const totalSeconds = MODES[mode].minutes * 60;
+  const totalSeconds = lengths[mode] * 60;
+
+  useEffect(() => { setItem('timerLengths', lengths); }, [lengths]);
   const openTasks = tasks.filter(t => !t.done);
   const linkedTask = tasks.find(t => String(t.id) === String(linkedTaskId));
 
@@ -51,7 +57,7 @@ export function useFocusTimer(tasks, onSessionComplete) {
 
   function finishSession() {
     if (mode === 'focus') {
-      onSessionComplete(linkedTaskId || null);
+      onSessionComplete(linkedTaskId || null, lengths.focus);
     }
     notifyDone();
     beep();
@@ -93,7 +99,21 @@ export function useFocusTimer(tasks, onSessionComplete) {
   function changeMode(key) {
     if (running) return;
     setMode(key);
-    setRemaining(MODES[key].minutes * 60);
+    setRemaining(lengths[key] * 60);
+  }
+  function setLength(key, minutes) {
+    const m = Math.max(1, Math.min(180, Math.round(Number(minutes) || 0)));
+    setLengths(prev => ({ ...prev, [key]: m }));
+    if (!running && key === mode) setRemaining(m * 60);
+  }
+  // From a task row: link the task, switch to a fresh focus block, and start counting.
+  function quickStart(taskId) {
+    if (running) return false;
+    setLinkedTaskId(String(taskId));
+    setMode('focus');
+    setRemaining(lengths.focus * 60);
+    start();
+    return true;
   }
 
   return {
@@ -107,5 +127,8 @@ export function useFocusTimer(tasks, onSessionComplete) {
     start,
     pauseOrReset,
     changeMode,
+    lengths,
+    setLength,
+    quickStart,
   };
 }

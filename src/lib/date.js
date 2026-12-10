@@ -19,3 +19,25 @@ export function startOfWeek(date = new Date()) {
   start.setDate(start.getDate() - start.getDay());
   return start;
 }
+
+// Longest run of consecutive days anywhere in the history (not just the current one).
+export function bestStreak(history) {
+  const days = [...new Set(history)].sort();
+  let best = 0;
+  let run = 0;
+  let prev = null;
+  days.forEach(key => {
+    const [y, m, d] = key.split('-').map(Number);
+    const t = new Date(y, m - 1, d);
+    if (prev) {
+      const next = new Date(prev);
+      next.setDate(next.getDate() + 1);
+      run = dateKey(next) === key ? run + 1 : 1;
+    } else {
+      run = 1;
+    }
+    best = Math.max(best, run);
+    prev = t;
+  });
+  return best;
+}

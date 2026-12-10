@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { getItem, setItem } from '../lib/storage';
-import { dateKey, habitStreak } from '../lib/date';
+import { bestStreak, dateKey, habitStreak } from '../lib/date';
 
 const MILESTONES = [3, 7, 30];
 
@@ -32,7 +32,7 @@ export default function Habits() {
     clearTimeout(toastTimer.current);
     toastTimer.current = setTimeout(() => setToast(null), 3200);
   }
-  function toggleToday(id, key) {
+  function toggleDay(id, key) {
     const habit = habits.find(h => h.id === id);
     if (!habit) return;
     const has = habit.history.includes(key);
@@ -57,6 +57,7 @@ export default function Habits() {
   return (
     <div className="card" id="habits">
       <h3>habits</h3>
+      <p className="card-hint">tap any of the last 7 days to fill it in</p>
       {toast && <div className="toast">{toast}</div>}
       <div id="habit-list">
         {habits.length === 0 ? (
@@ -64,12 +65,16 @@ export default function Habits() {
         ) : (
           habits.map(h => {
             const streak = habitStreak(h.history);
+            const best = bestStreak(h.history);
             return (
               <div key={h.id} className={'habit-row' + (poppedId === h.id ? ' pop' : '')}>
                 <div className="habit-top">
                   <span className="habit-icon">{h.icon || '⭐'}</span>
                   <span className="habit-name">{h.name}</span>
-                  <span className="habit-streak">{streak > 0 ? streak + 'd streak' : ''}</span>
+                  <span className="habit-streak">
+                    {streak > 0 ? streak + 'd streak' : ''}
+                    {best > 0 && <span className="habit-best">{streak > 0 ? ' · ' : ''}best {best}d</span>}
+                  </span>
                   <button className="habit-del" aria-label="delete habit" onClick={() => removeHabit(h.id)}>×</button>
                 </div>
                 <div className="habit-grid">
@@ -80,14 +85,19 @@ export default function Habits() {
                     const key = dateKey(d);
                     const filled = h.history.includes(key);
                     const isToday = i === 0;
+                    const dayName = isToday ? 'today' : d.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' }).toLowerCase();
                     return (
-                      <span
+                      <button
+                        type="button"
                         key={i}
                         className={'habit-day' + (filled ? ' filled' : '') + (isToday ? ' today' : '')}
-                        role={isToday ? 'button' : undefined}
-                        aria-label={isToday ? 'toggle today for ' + h.name : undefined}
-                        onClick={isToday ? () => toggleToday(h.id, key) : undefined}
-                      />
+                        aria-label={`${filled ? 'unmark' : 'mark'} ${dayName} for ${h.name}`}
+                        aria-pressed={filled}
+                        title={dayName}
+                        onClick={() => toggleDay(h.id, key)}
+                      >
+                        <span className="habit-day-letter">{d.toLocaleDateString(undefined, { weekday: 'narrow' }).toLowerCase()}</span>
+                      </button>
                     );
                   })}
                 </div>

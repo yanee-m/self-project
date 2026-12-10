@@ -1,0 +1,11 @@
+# Security headers for every page (Cloudflare Pages reads this file from the build output).
+# The CSP allows only this site's own scripts plus Google Fonts. 'unsafe-inline' for styles
+# is needed because React sets inline style attributes (progress bar widths, chart heights).
+# If you ever turn on Cloudflare Web Analytics or add an outside script, add its host to
+# script-src / connect-src here or the browser will block it.
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
+  X-Frame-Options: DENY
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()

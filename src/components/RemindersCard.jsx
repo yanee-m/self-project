@@ -1,11 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { getItem, setItem } from '../lib/storage';
+import { dateKey } from '../lib/date';
 
 const DEFAULT_REMINDERS = [
-  { id: 1, text: 'drink water', done: false },
-  { id: 2, text: 'stretch or walk', done: false },
+  { id: 1, text: 'drink water', doneOn: null },
+  { id: 2, text: 'stretch or walk', doneOn: null },
 ];
+
+// A reminder is "done" only for the calendar day it was checked (`doneOn` is a dateKey),
+// so the list resets itself at midnight with no reset job. Legacy `done: true` entries
+// (from before this field existed) carry no date, so they read as not done today.
+export function isDoneToday(r, todayKey = dateKey(new Date())) {
+  return r.doneOn === todayKey;
+}
 
 function computeBars() {
   const now = new Date();
@@ -36,21 +44,34 @@ export default function RemindersCard() {
   const [reminders, setReminders] = useState(() => getItem('reminders', DEFAULT_REMINDERS));
   const [input, setInput] = useState('');
   const [poppedId, setPoppedId] = useState(null);
+  const [, setTick] = useState(0);
   const popTimer = useRef(null);
 
   useEffect(() => { setItem('reminders', reminders); }, [reminders]);
   useEffect(() => () => clearTimeout(popTimer.current), []);
+  // re-render every minute: keeps the progress bars moving and flips the checklist over at midnight
+  useEffect(() => {
+    const id = setInterval(() => setTick(t => t + 1), 60000);
+    return () => clearInterval(id);
+  }, []);
+
+  const todayKey = dateKey(new Date());
 
   function addReminder() {
     const text = input.trim();
     if (!text) return;
-    setReminders(prev => [...prev, { id: Date.now(), text, done: false }]);
+    setReminders(prev => [...prev, { id: Date.now(), text, doneOn: null }]);
     setInput('');
   }
   function toggleReminder(id) {
     const r = reminders.find(x => x.id === id);
-    setReminders(prev => prev.map(r => (r.id === id ? { ...r, done: !r.done } : r)));
-    if (r && !r.done) {
+    const wasDone = r && isDoneToday(r, todayKey);
+    setReminders(prev => prev.map(x => {
+      if (x.id !== id) return x;
+      const { done: _legacy, ...rest } = x;
+      return { ...rest, doneOn: wasDone ? null : todayKey };
+    }));
+    if (r && !wasDone) {
       setPoppedId(id);
       clearTimeout(popTimer.current);
       popTimer.current = setTimeout(() => setPoppedId(null), 600);
@@ -65,14 +86,18 @@ export default function RemindersCard() {
   return (
     <div className="card" id="reminders">
       <h3>daily reminders</h3>
+      <p className="card-hint">checks clear themselves at midnight</p>
       <div id="reminder-list">
-        {reminders.map(r => (
-          <div key={r.id} className={'reminder-row' + (r.done ? ' done' : '') + (poppedId === r.id ? ' pop' : '')}>
-            <input type="checkbox" checked={r.done} onChange={() => toggleReminder(r.id)} />
+        {reminders.map(r => {
+          const done = isDoneToday(r, todayKey);
+          return (
+          <div key={r.id} className={'reminder-row' + (done ? ' done' : '') + (poppedId === r.id ? ' pop' : '')}>
+            <input type="checkbox" checked={done} onChange={() => toggleReminder(r.id)} />
             <span>{r.text}</span>
             <button aria-label="remove reminder" onClick={() => removeReminder(r.id)}>×</button>
           </div>
-        ))}
+          );
+        })}
       </div>
       <div className="reminder-add">
         <input
@@ -103,7 +128,7 @@ export default function RemindersCard() {
 
 export function RemindersSummary() {
   const reminders = getItem('reminders', DEFAULT_REMINDERS);
-  const left = reminders.filter(r => !r.done).length;
+  const left = reminders.filter(r => !isDoneToday(r)).length;
   const stat = reminders.length === 0 ? 'no reminders yet' : left === 0 ? 'all done today' : `${left} left today`;
 
   return (

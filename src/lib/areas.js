@@ -14,6 +14,7 @@ export function getAreas() {
   return getItem('taskAreas', DEFAULT_AREAS);
 }
 
+// Default lengths; the user can override each one on the focus page (stored as `timerLengths`).
 export const MODES = {
   focus: { label: 'focus', minutes: 25 },
   short: { label: 'short break', minutes: 5 },

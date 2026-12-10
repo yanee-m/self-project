@@ -1,3 +1,3 @@
-export default function Page({ children }) {
-  return <div className="page">{children}</div>;
+export default function Page({ children, wide }) {
+  return <div className={'page' + (wide ? ' page-wide' : '')}>{children}</div>;
 }

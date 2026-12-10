@@ -11,7 +11,7 @@ npm run build     # production build to dist/ (static, no server required)
 npm run preview   # serve the dist/ build locally to sanity-check it
 ```
 
-There is no test suite and no linter configured in this project.
+There is no test suite and no linter configured in this project. Node 22 is pinned in `.nvmrc` (Vite 8 needs Node 20.19+); Cloudflare Pages reads it for the build.
 
 ## Architecture
 
@@ -19,13 +19,32 @@ This is a client-only React + Vite SPA with `react-router-dom` for routing. All 
 
 ### State ownership: local vs. lifted
 
-Most section components (`RemindersCard`, `BrainDump`, `Habits`) own their state entirely: they read from `localStorage` via `src/lib/storage.js` on mount and write back on every change, with no state shared elsewhere. `Calendar` has no state at all — it's computed from `Date.now()` at render time.
+Most section components (`RemindersCard`, `BrainDump`, `Habits`, `Calendar`) own their state entirely: they read from `localStorage` via `src/lib/storage.js` on mount and write back on every change, with no state shared elsewhere.
 
 Two pieces of state are lifted to `App.jsx` because more than one route/component needs to read or mutate them:
 - `tasks` — read by the task board, the focus timer (to populate the "link a task" dropdown and bump `focusSessions`), and stats.
-- `sessionLog` — appended to by the focus timer, read by stats.
+- `sessionLog` — appended to by the focus timer, read by stats and the focus page's history list.
+
+App.jsx exposes the task mutations as props: `addTask(fields)`, `updateTask(id, patch)`, `toggleTask(id)`, `deleteTasks(ids)` (returns the removed tasks with their original index, for undo), `restoreTasks(removed)`, and `reorderTask(dragId, areaKey, beforeId)`. Child components never `setTasks` directly — route new task behavior through these (or add one here).
 
 The focus timer's own runtime state (mode, remaining seconds, running/paused, linked task) is *not* local to the `FocusTimer` component — it lives in the `useFocusTimer` hook, called once in `App.jsx`, specifically so the countdown keeps running (interval, notifications, tab title) when the user navigates away from `/focus` to another page. `FocusTimer` (the full page) and `FocusSummary` (the dashboard tile) are both just presentational, driven by the same `timer` object passed down as a prop.
+
+### Task data model (`src/lib/tasks.js`)
+
+A task is `{ id, title, area, done, createdAt, doneAt, focusSessions, due, priority, notes, tags, subtasks, recur, order, spawnedId? }`. Fields after `focusSessions` were added later, so **every task loaded from storage goes through `normalizeTask()`** (App.jsx does this once on load) to fill defaults; new tasks come from `newTask()`. Add new fields to `normalizeTask` too, so older saved data keeps working.
+
+- `due` is a `dateKey` string (`YYYY-MM-DD`) or `''`; string comparison is date comparison. `dueStatus()` returns `overdue`/`today`/`soon`/`later`/`null`.
+- `order` drives the "my order" sort and drag-and-drop. New tasks get `-Date.now()` (newest on top); `reorderTask` renumbers the destination area's open tasks `0..n`. Done tasks always sort to the bottom of their area regardless of sort.
+- `recur` (`daily`/`weekly`/`monthly`): `toggleTask` creates the next copy with `nextDue()` when a recurring task is completed and remembers it in `spawnedId`; un-completing removes that copy if it's still open.
+- Drag-and-drop is enabled only in "my order" sort with no filters active, since dropping into a filtered or re-sorted list would be ambiguous. Native HTML5 DnD doesn't fire on touch, so `@media (hover:none)` hides the handle and the details panel's ↑/↓ buttons call the same `reorderTask`.
+
+### Focus session log format
+
+`sessionLog` entries used to be bare timestamps; newer entries are `{ at, minutes, taskTitle }`. Always read them through `src/lib/sessions.js` (`sessionAt`, `sessionMinutes`, `sessionTitle`), which handle both. The task title is copied into the entry (not just the id) so history still reads correctly after the task is deleted. Custom timer lengths live in the `useFocusTimer` hook (`lengths`, `setLength`, stored as `timerLengths`); `MODES` in `areas.js` is only the defaults and labels.
+
+### Daily reminders reset
+
+Reminders store `doneOn` (a `dateKey`) instead of a boolean; `isDoneToday(r)` compares it with today. That makes the midnight reset automatic with no job or stored "last reset" date. `RemindersCard` re-renders every minute so an open page flips over at midnight. Legacy `done: true` entries read as not done.
 
 ### Dashboard tiles vs. full pages
 
@@ -61,6 +80,10 @@ Task areas are no longer hardcoded. `src/lib/areas.js` exports `DEFAULT_AREAS` (
 
 Checking off a task, reminder, or habit day triggers a brief `.pop` class (added to the row's state for ~600ms via a `setTimeout` ref, same pattern in all three components) that plays the `celebrate-pop` keyframe in `index.css`. Habits additionally show a `.toast` (fixed-position, auto-dismissing) when a streak crosses a milestone in `MILESTONES` (`Habits.jsx`) — compute the streak before and after the toggle with the pure `habitStreak()` helper and compare, since `setHabits` is async.
 
-### Known gap: hover-only delete buttons on touch
+### Touch screens
 
-Delete (`×`) buttons across Tasks, Reminders, Brain Dump, Habits, Calendar events, and the areas manager are revealed via `:hover` (`opacity:0` by default). This doesn't work on touchscreens. Tracked as a deliberate deferred fix — if you touch one of these components, consider whether it's in scope to fix visibility there too.
+Row buttons (`×`, ▶, ▾) sit at partial opacity and go fully opaque on hover/focus, so they're always visible and tappable on touch screens — keep new row buttons that way rather than hiding them at `opacity:0`.
+
+### Security headers (`public/_headers`)
+
+Cloudflare Pages applies `public/_headers` to every response. The CSP is `script-src 'self'` — no inline scripts, no third-party scripts. Vite's production build has no inline scripts, so this works; the dev server does use inline scripts, which is fine since `_headers` only applies on Cloudflare. `style-src` allows `'unsafe-inline'` because React sets `style` attributes (progress bar widths, chart heights). Fonts come from `fonts.googleapis.com` / `fonts.gstatic.com`. **Adding any external script, API call, or image host means updating the CSP**, or it will be blocked in production only. To test the headers locally, serve `dist/` with `vite preview` and pass the headers via `preview.headers` in a config file.

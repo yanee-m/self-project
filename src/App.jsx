@@ -14,6 +14,7 @@ import { useFocusTimer } from './hooks/useFocusTimer';
 import { getItem, setItem } from './lib/storage';
 import { getProfile } from './lib/profile';
 import { dailyQuote } from './lib/quotes';
+import { newTask, nextDue, normalizeTask } from './lib/tasks';
 
 const NAV_ITEMS = [
   { to: '/', label: 'dashboard', end: true },
@@ -36,7 +37,7 @@ function timeGreeting() {
 
 export default function App() {
   const [theme, setTheme] = useState(() => getItem('theme', 'light'));
-  const [tasks, setTasks] = useState(() => getItem('tasks', []));
+  const [tasks, setTasks] = useState(() => getItem('tasks', []).map(normalizeTask));
   const [sessionLog, setSessionLog] = useState(() => getItem('sessionLog', []));
   const [profile, setProfile] = useState(() => getProfile());
 
@@ -53,20 +54,72 @@ export default function App() {
     setItem('profile', profile);
   }, [profile]);
 
-  function addTask(title, area) {
-    setTasks(prev => [
-      ...prev,
-      { id: Date.now() + Math.random(), title, area, done: false, createdAt: Date.now(), doneAt: null, focusSessions: 0 },
-    ]);
+  function addTask(fields) {
+    const task = newTask(fields);
+    setTasks(prev => [...prev, task]);
+    return task;
   }
+  function updateTask(id, patch) {
+    setTasks(prev => prev.map(t => (t.id === id ? { ...t, ...patch } : t)));
+  }
+  // Completing a recurring task spawns its next occurrence; un-completing it removes that
+  // copy again (as long as the copy hasn't been finished itself), so a misclick is harmless.
   function toggleTask(id) {
-    setTasks(prev => prev.map(t => (t.id === id ? { ...t, done: !t.done, doneAt: !t.done ? Date.now() : null } : t)));
+    setTasks(prev => {
+      const t = prev.find(x => x.id === id);
+      if (!t) return prev;
+      if (!t.done) {
+        let spawned = null;
+        if (t.recur) {
+          spawned = newTask({
+            title: t.title, area: t.area, priority: t.priority, notes: t.notes, tags: t.tags, recur: t.recur,
+            due: nextDue(t), order: t.order,
+            subtasks: t.subtasks.map(s => ({ ...s, done: false })),
+          });
+        }
+        const updated = prev.map(x => (x.id === id ? { ...x, done: true, doneAt: Date.now(), spawnedId: spawned ? spawned.id : null } : x));
+        return spawned ? [...updated, spawned] : updated;
+      }
+      const copy = t.spawnedId ? prev.find(x => x.id === t.spawnedId) : null;
+      return prev
+        .filter(x => !(copy && x.id === copy.id && !copy.done))
+        .map(x => (x.id === id ? { ...x, done: false, doneAt: null, spawnedId: null } : x));
+    });
   }
-  function deleteTask(id) {
-    setTasks(prev => prev.filter(t => t.id !== id));
+  // Returns the removed tasks (with their original index) so the caller can offer undo.
+  function deleteTasks(ids) {
+    const idSet = new Set(ids);
+    const removed = tasks.map((t, index) => ({ task: t, index })).filter(x => idSet.has(x.task.id));
+    setTasks(prev => prev.filter(t => !idSet.has(t.id)));
+    return removed;
   }
-  function recordFocusSession(taskId) {
-    setSessionLog(prev => [...prev, Date.now()]);
+  function restoreTasks(removed) {
+    setTasks(prev => {
+      const next = prev.slice();
+      removed.slice().sort((a, b) => a.index - b.index).forEach(({ task, index }) => {
+        if (!next.some(t => t.id === task.id)) next.splice(Math.min(index, next.length), 0, task);
+      });
+      return next;
+    });
+  }
+  // Drag-and-drop: move `dragId` into `areaKey`, placed just before `beforeId` (or at the end
+  // of that area's open tasks when beforeId is null), then renumber that area's manual order.
+  function reorderTask(dragId, areaKey, beforeId) {
+    setTasks(prev => {
+      const dragged = prev.find(t => t.id === dragId);
+      if (!dragged || dragId === beforeId) return prev;
+      const column = prev
+        .filter(t => t.area === areaKey && !t.done && t.id !== dragId)
+        .sort((a, b) => a.order - b.order);
+      const idx = beforeId == null ? -1 : column.findIndex(t => t.id === beforeId);
+      column.splice(idx === -1 ? column.length : idx, 0, { ...dragged, area: areaKey });
+      const newOrder = new Map(column.map((t, i) => [t.id, i]));
+      return prev.map(t => (newOrder.has(t.id) ? { ...t, area: areaKey, order: newOrder.get(t.id) } : t));
+    });
+  }
+  function recordFocusSession(taskId, minutes) {
+    const task = taskId ? tasks.find(t => String(t.id) === String(taskId)) : null;
+    setSessionLog(prev => [...prev, { at: Date.now(), minutes, taskTitle: task ? task.title : null }]);
     if (taskId) {
       setTasks(prev => prev.map(t => (String(t.id) === String(taskId) ? { ...t, focusSessions: (t.focusSessions || 0) + 1 } : t)));
     }
@@ -115,10 +168,23 @@ export default function App() {
         <Route path="/reminders" element={<Page><RemindersCard /></Page>} />
         <Route
           path="/tasks"
-          element={<Page><TaskBoard tasks={tasks} onAdd={addTask} onToggle={toggleTask} onDelete={deleteTask} /></Page>}
+          element={
+            <Page wide>
+              <TaskBoard
+                tasks={tasks}
+                timer={timer}
+                onAdd={addTask}
+                onUpdate={updateTask}
+                onToggle={toggleTask}
+                onDelete={deleteTasks}
+                onRestore={restoreTasks}
+                onReorder={reorderTask}
+              />
+            </Page>
+          }
         />
-        <Route path="/focus" element={<Page><FocusTimer timer={timer} sessionsCompleted={sessionLog.length} /></Page>} />
-        <Route path="/braindump" element={<Page><BrainDump /></Page>} />
+        <Route path="/focus" element={<Page><FocusTimer timer={timer} sessionLog={sessionLog} /></Page>} />
+        <Route path="/braindump" element={<Page><BrainDump onAddTask={addTask} /></Page>} />
         <Route path="/habits" element={<Page><Habits /></Page>} />
         <Route path="/stats" element={<Page><Stats tasks={tasks} sessionLog={sessionLog} /></Page>} />
         <Route path="/calendar" element={<Page><Calendar /></Page>} />

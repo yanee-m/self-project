@@ -1,5 +1,7 @@
 # my-dashboard
 
+**Live:** https://self-project-c5d.pages.dev
+
 A personal productivity dashboard with a pastel/typewriter visual theme.
 The home page is a dashboard of compact summary tiles — one per section —
 and clicking a tile, or a link in the horizontal nav bar, opens that
@@ -14,18 +16,35 @@ settle on a real one.)
   reminders left today, current focus timer state, active habit streaks,
   weekly stats, today's date), each linking to its full page
 - **Task board** — grouped by fully customizable areas: rename them, add
-  or remove your own, and give each one a color and emoji icon
-- **Focus timer** — 25/5/15-minute modes, can be linked to a specific
-  task, browser notifications on session end, and keeps running in the
-  background even if you navigate to another page
-- **Reminders** — a daily checklist plus day/week/month/year progress
-  bars
-- **Brain dump** — a separate quick-capture list for anything that isn't
-  a tagged task
-- **Habit tracker** — daily streaks with a 7-day grid per habit, a custom
-  emoji per habit, and a congratulatory toast at 3/7/30-day streak
+  or remove your own, and give each one a color and emoji icon. Each task
+  can have:
+  - a due date (overdue / due-today badges, also shown on the dashboard
+    tile), a priority (high/med/low), notes, tags, and a checklist of steps
+  - a repeat rule (daily/weekly/monthly) — finishing it creates the next one
+  - click the title to rename it; open its details (▾) to change any of the
+    above or move it to another area
+  - ▶ starts a focus session on that task right away
+
+  The board has search (plain words, or `#tag`), filters by status and
+  area, sort options (your own order, due date, priority, a→z, newest),
+  drag-and-drop reordering (also across areas; ↑/↓ buttons on touch
+  screens), per-area open counts and progress bars, collapsible areas
+  (empty ones start collapsed), "clear completed", and undo after any
+  delete
+- **Focus timer** — focus / short break / long break with custom lengths,
+  can be linked to a specific task, browser notifications on session end,
+  keeps running in the background even if you navigate to another page,
+  and a session history log grouped by day
+- **Reminders** — a daily checklist that clears itself at midnight, plus
+  day/week/month/year progress bars
+- **Brain dump** — a separate quick-capture list; any note can be turned
+  into a task in the area you pick
+- **Habit tracker** — daily streaks with a 7-day grid per habit (tap any of
+  the 7 days to fill it in after the fact), current and best streak, a
+  custom emoji per habit, and a congratulatory toast at 3/7/30-day streak
   milestones
-- **Weekly stats** — tasks done, focus sessions, and top area this week
+- **Stats** — tasks done, focus sessions, and top area this week, plus
+  4-week trend charts for tasks done and focus sessions (with a table view)
 - **Calendar** — month view with prev/next navigation; click any day to save
   an event (birthdays, holidays, etc.) with a category icon or your own
   custom emoji, and mark it to repeat every year
@@ -41,7 +60,7 @@ settle on a real one.)
 
 - **[React 18](https://react.dev/)** — UI, function components + hooks
   only, no class components
-- **[Vite 5](https://vitejs.dev/)** — dev server, bundler, and build
+- **[Vite 8](https://vitejs.dev/)** — dev server, bundler, and build
   tool
 - **[React Router 7](https://reactrouter.com/)** (`react-router-dom`) —
   client-side routing (`BrowserRouter`, `Routes`, `NavLink`)
@@ -90,9 +109,18 @@ Connect the `yanee-m/self-project` GitHub repo in the Cloudflare dashboard
 
 Every push to `main` auto-deploys after that.
 
-`public/_redirects` (copied into `dist/` on build) routes all paths to
-`index.html` so client-side routing works on direct loads/refreshes of a
-section page (e.g. `/focus`), not just navigation from the home page.
+`public/_redirects` (copied into `dist/` on build) routes each page's path
+to `index.html` so client-side routing works on direct loads/refreshes of a
+section page (e.g. `/focus`), not just navigation from the home page. It
+lists every route explicitly — add a line when you add a page.
+
+`public/_headers` sets security headers on every response (a Content
+Security Policy that allows only the site's own scripts plus Google Fonts,
+`X-Frame-Options: DENY`, `nosniff`, a referrer policy, and a permissions
+policy). If you add an outside script or turn on Cloudflare Web Analytics,
+add its host to the CSP there or the browser will block it.
+
+`.nvmrc` pins Node 22 for the Cloudflare build (Vite 8 needs Node 20.19+).
 
 No environment variables or backend are needed for the current
 localStorage-backed version.
@@ -121,14 +149,19 @@ src/
                    `TaskBoard` and `TasksSummary`)
   pages/
     Dashboard.jsx the "/" route: a grid of *Summary tiles
+    TaskRow.jsx   one task row + its expandable details panel
   hooks/
-    useFocusTimer.js  the timer's state + effects, lifted to App level so
-                   it keeps running while you're on a different page
+    useFocusTimer.js  the timer's state + effects (including custom
+                   lengths and quick-start), lifted to App level so it
+                   keeps running while you're on a different page
   lib/
     storage.js    tiny get/set/remove wrapper around localStorage
     areas.js      default task areas, area color swatches, focus timer
                    mode definitions, and getAreas() for read-only callers
-    date.js       date-key / streak / week helpers
+    date.js       date-key / streak / best-streak / week helpers
+    tasks.js      task defaults + migration, due-date status, recurrence,
+                   search/filter/sort helpers
+    sessions.js   readers for focus session log entries (old and new format)
     calendarEvents.js  calendar event categories + date-matching helpers
     profile.js    personalization defaults (hero, palette, font) + options
     quotes.js     rotating daily-quote pool

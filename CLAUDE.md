@@ -58,9 +58,14 @@ Since a summary tile and its full page are never mounted at the same time (diffe
 
 ### Routing and deployment
 
-`App.jsx` wraps everything in `BrowserRouter` and renders the hero + horizontal nav (`NavLink`, active-state via `isActive`) above `<Routes>`. Because this is client-side (HTML5 history) routing, direct loads of a non-root path (e.g. refreshing `/focus`) need a server-side rewrite to `index.html`. That's what `public/_redirects` provides — required for Cloudflare Pages, copied into `dist/` automatically by Vite's build.
+`App.jsx` wraps everything in `BrowserRouter` and renders the hero + horizontal nav (`NavLink`, active-state via `isActive`) above `<Routes>`. Because this is client-side (HTML5 history) routing, direct loads of a non-root path (e.g. refreshing `/focus`) need a server-side rewrite that serves the app's index page. That's what `public/_redirects` provides — required for Cloudflare Pages, copied into `dist/` automatically by Vite's build.
 
-`public/_redirects` lists each route explicitly (`/focus /index.html 200`, etc.) rather than using a `/*` wildcard. This is deliberate, not an oversight: Cloudflare Pages currently has a false-positive "infinite loop" validator that silently drops wildcard SPA-fallback rules like `/* /index.html 200` (see [workers-sdk#11824](https://github.com/cloudflare/workers-sdk/issues/11824)) — the build succeeds but the rule is dropped with only a warning in the deploy log, so it's easy to miss until a direct route load 404s. **When adding a new route to `NAV_ITEMS`/`<Routes>` in `App.jsx`, add a matching line to `public/_redirects`** or it will 404 on direct load/refresh.
+`public/_redirects` lists each route explicitly as a 200 rewrite to `/` (`/focus / 200`, etc.). Two Cloudflare Pages quirks force this shape:
+
+- **Target `/`, never `/index.html`.** A rewrite to `/index.html` hits Pages' "pretty URL" handling, which turns it into a 308 redirect to `/` — the page doesn't 404, but a refresh on `/tasks` silently lands on the dashboard. This bug shipped unnoticed from Aug to Dec 2026 because it looks like a working page. Check with `curl -sI https://self-project-c5d.pages.dev/tasks`: it should be `200`, with no `Location` header.
+- **No `/*` wildcard.** Pages has a false-positive "infinite loop" validator that silently drops wildcard SPA-fallback rules (see [workers-sdk#11824](https://github.com/cloudflare/workers-sdk/issues/11824)) — the build succeeds and the rule is dropped with only a warning in the deploy log.
+
+**When adding a new route to `NAV_ITEMS`/`<Routes>` in `App.jsx`, add a matching line to `public/_redirects`.** Without it, a direct load or refresh of that route falls back to whatever Pages does for unknown paths, which you shouldn't rely on.
 
 ### Styling
 

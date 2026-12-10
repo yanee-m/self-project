@@ -109,8 +109,9 @@ Connect the `yanee-m/self-project` GitHub repo in the Cloudflare dashboard
 
 Every push to `main` auto-deploys after that.
 
-`public/_redirects` (copied into `dist/` on build) routes each page's path
-to `index.html` so client-side routing works on direct loads/refreshes of a
+`public/_redirects` (copied into `dist/` on build) serves the app at each
+page's path (a rewrite to `/` — not `/index.html`, which Cloudflare turns
+into a redirect to the home page) so client-side routing works on direct loads/refreshes of a
 section page (e.g. `/focus`), not just navigation from the home page. It
 lists every route explicitly — add a line when you add a page.
 

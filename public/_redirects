@@ -1,16 +1,20 @@
-# SPA fallback for client-side routes. Written as explicit routes rather
-# than a `/*` wildcard because Cloudflare Pages currently has a false-positive
-# "infinite loop" detector on wildcard rules whose target also falls under
-# the wildcard's own pattern (e.g. `/* /index.html 200`) — see
-# https://github.com/cloudflare/workers-sdk/issues/11824. It silently drops
-# the rule rather than failing the build, so direct loads/refreshes of any
-# route below would 404 without this. Add a line here whenever a new route
-# is added to NAV_ITEMS / <Routes> in src/App.jsx.
-/reminders   /index.html   200
-/tasks       /index.html   200
-/focus       /index.html   200
-/braindump   /index.html   200
-/habits      /index.html   200
-/stats       /index.html   200
-/calendar    /index.html   200
-/settings    /index.html   200
+# SPA fallback for client-side routes: serve the app's index page at each route path
+# (a 200 rewrite, so the URL stays /tasks etc. and React Router shows the right page).
+#
+# Two Cloudflare Pages quirks shape this file:
+# 1. The target is `/`, NOT `/index.html`. Rewriting to `/index.html` triggers Pages'
+#    "pretty URL" handling, which answers with a 308 redirect from /index.html to `/` —
+#    so a refresh on /tasks silently landed on the dashboard instead.
+# 2. Routes are listed one by one instead of a `/*` wildcard, because Pages has a
+#    false-positive "infinite loop" check that silently drops wildcard SPA rules
+#    (https://github.com/cloudflare/workers-sdk/issues/11824).
+#
+# Add a line here whenever a new route is added to NAV_ITEMS / <Routes> in src/App.jsx.
+/reminders   /   200
+/tasks       /   200
+/focus       /   200
+/braindump   /   200
+/habits      /   200
+/stats       /   200
+/calendar    /   200
+/settings    /   200
